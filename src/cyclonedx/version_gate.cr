@@ -53,7 +53,7 @@ module CycloneDX
       fv > sv
     end
 
-    # ---- field tables ----------------------------------------------------
+    # Field tables
 
     # Context => { json_key => minimum_spec_version }.
     #
@@ -166,7 +166,7 @@ module CycloneDX
       },
     }
 
-    # ---- enum tables -----------------------------------------------------
+    # Enum tables
     #
     # Value => the oldest spec version that permits it. Values permitted since
     # 1.4 are omitted. Derived from the vendored XSD enumerations; a spec
@@ -270,7 +270,7 @@ module CycloneDX
       rating:             {"method" => "other"},
     }
 
-    # ---- JSON filtering --------------------------------------------------
+    # JSON filtering
 
     # {parent context, json key} => the context to filter the value under.
     #
@@ -503,7 +503,7 @@ module CycloneDX
       arr.first?
     end
 
-    # ---- XML filtering ---------------------------------------------------
+    # XML filtering
 
     # The XML filter reuses `GATED`: every gated JSON key maps to an XML element
     # of the same name, and the gating context is identified by the *parent*
@@ -652,7 +652,7 @@ module CycloneDX
       end
     end
 
-    # ---- Validation ------------------------------------------------------
+    # Validation
 
     # Yields a `Violation` for everything the gate has to strip, drop or rewrite
     # to make `bom` valid at its declared `specVersion`. Used by `Validator`.
