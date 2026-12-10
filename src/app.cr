@@ -236,11 +236,13 @@ class App
   # directory counts, not just a regular file: `-i /dev/stdin` and a shell
   # process substitution (`-s <(...)`) are pipes.
   private def validate_input_files(options : Options) : Bool
-    {options.shard_file, options.shard_lock_file}.all? do |path|
-      next true if File.exists?(path) && !File.directory?(path)
+    valid = true
+    {options.shard_file, options.shard_lock_file}.each do |path|
+      next if File.exists?(path) && !File.directory?(path)
       STDERR.puts "Error: `#{path}` not found."
-      false
+      valid = false
     end
+    valid
   end
 
   # Generates the BOM from input files.
