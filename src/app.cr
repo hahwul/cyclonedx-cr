@@ -409,15 +409,24 @@ class App
 
   # Writes the BOM output to file or stdout.
   private def write_output(bom : CycloneDX::BOM, options : Options) : Nil
-    output_content = serialize_bom(bom, options.output_format)
+    csv = options.output_format == "csv"
+    output_content = serialize_bom(bom, options.output_format) unless csv
 
     if options.output_file.empty?
-      puts output_content
+      if csv
+        bom.to_csv(STDOUT)
+      else
+        puts output_content
+      end
     else
       begin
-        File.write(options.output_file, output_content)
+        if csv
+          File.open(options.output_file, "w") { |file| bom.to_csv(file) }
+        else
+          File.write(options.output_file, output_content.not_nil!)
+        end
         STDERR.puts "SBOM successfully written to #{options.output_file} in #{options.output_format.upcase} format."
-      rescue ex : File::Error
+      rescue ex : IO::Error
         STDERR.puts "Error: Could not write to `#{options.output_file}`."
         STDERR.puts ex.message
         exit(1)
@@ -430,7 +439,6 @@ class App
     case format
     when "json" then bom.to_json
     when "xml"  then bom.to_xml
-    when "csv"  then bom.to_csv
     else             raise "BUG: Unsupported format '#{format}'"
     end
   end
