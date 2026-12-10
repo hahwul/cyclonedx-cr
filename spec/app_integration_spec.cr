@@ -191,6 +191,14 @@ describe "App Integration" do
       JSON.parse(stdout.to_s)["compositions"].as_a.map(&.["aggregate"].as_s).should eq(["complete"])
     end
 
+    it "reports every missing input file in one invocation" do
+      stderr = IO::Memory.new
+      status = Process.run(BINARY, ["-s", "missing-shard.yml", "-i", "missing-shard.lock"], error: stderr)
+      status.success?.should be_false
+      stderr.to_s.should contain("missing-shard.yml")
+      stderr.to_s.should contain("missing-shard.lock")
+    end
+
     it "errors when an input is a directory" do
       output = `#{BINARY} -s #{FIXTURES} -i #{FIXTURES}/shard.lock 2>&1`
       output.should contain("not found")
