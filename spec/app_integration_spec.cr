@@ -306,6 +306,17 @@ describe "App Integration" do
   end
 
   describe "CSV output" do
+    it "streams the same CSV to a file and stdout" do
+      args = ["-s", "#{FIXTURES}/minimal_shard.yml", "-i", "#{FIXTURES}/empty_lock.lock", "--output-format", "csv", "--reproducible"]
+      stdout = IO::Memory.new
+      Process.run(BINARY, args, output: stdout, error: IO::Memory.new).success?.should be_true
+
+      File.tempfile("bom", ".csv") do |file|
+        Process.run(BINARY, args + ["-o", file.path], error: IO::Memory.new).success?.should be_true
+        File.read(file.path).should eq(stdout.to_s)
+      end
+    end
+
     it "generates CSV with header, root component, and dependencies" do
       output = `#{BINARY} -s #{FIXTURES}/shard.yml -i #{FIXTURES}/shard.lock --output-format csv 2>&1`
       $?.success?.should be_true
