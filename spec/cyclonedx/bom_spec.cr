@@ -10,6 +10,14 @@ require "uuid"
 
 describe CycloneDX::BOM do
   describe "#to_csv" do
+    it "writes the same CSV to an existing IO" do
+      bom = CycloneDX::BOM.new([CycloneDX::Component.new(name: "with,comma", version: "1.2.3")], "1.6")
+      io = IO::Memory.new
+      bom.to_csv(io)
+      io.to_s.should eq(bom.to_csv)
+      io.to_s.should contain(%q("with,comma",1.2.3))
+    end
+
     it "quotes out cells a spreadsheet would read as a formula" do
       names = ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1+1", "\r=1+1", "\n=1+1", "safe"]
       bom = CycloneDX::BOM.new(names.map { |n| CycloneDX::Component.new(name: n) }, "1.6")

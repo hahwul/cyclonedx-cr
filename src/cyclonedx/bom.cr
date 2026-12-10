@@ -275,7 +275,12 @@ class CycloneDX::BOM
   # `Scope` and `BOM-Ref` are appended after the original four columns so a
   # consumer reading by column index is unaffected.
   def to_csv : String
-    CSV.build do |csv|
+    String.build { |io| to_csv(io) }
+  end
+
+  # Writes the BOM CSV directly to an IO.
+  def to_csv(io : IO) : Nil
+    CSV.build(io) do |csv|
       csv.row "Name", "Version", "PURL", "Type", "Scope", "BOM-Ref"
       if root = @metadata.try(&.component)
         csv_row(csv, root)
