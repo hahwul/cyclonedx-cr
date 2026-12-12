@@ -195,13 +195,16 @@ module CycloneDX
     # This is the union across all supported spec versions. Values newer than a
     # BOM's declared `specVersion` are gated on serialization; see
     # `VersionGate::HASH_ALG_VERSIONS`.
-    VALID_ALGORITHMS = [
-      "MD5", "SHA-1", "SHA-256", "SHA-384", "SHA-512",
-      "SHA3-256", "SHA3-384", "SHA3-512",
-      "BLAKE2b-256", "BLAKE2b-384", "BLAKE2b-512", "BLAKE3",
+    # Hex characters per fixed-size digest. BLAKE3 supports variable
+    # output lengths, so only the schema's allowed widths apply to it.
+    DIGEST_LENGTHS = {
+      "MD5" => 32, "SHA-1" => 40, "SHA-256" => 64, "SHA-384" => 96, "SHA-512" => 128,
+      "SHA3-256" => 64, "SHA3-384" => 96, "SHA3-512" => 128,
+      "BLAKE2b-256" => 64, "BLAKE2b-384" => 96, "BLAKE2b-512" => 128, "BLAKE3" => nil,
       # 1.7+
-      "Streebog-256", "Streebog-512",
-    ]
+      "Streebog-256" => 64, "Streebog-512" => 128,
+    }
+    VALID_ALGORITHMS = DIGEST_LENGTHS.keys
 
     @[JSON::Field(key: "alg")]
     getter algorithm : String
