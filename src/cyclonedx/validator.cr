@@ -445,8 +445,11 @@ module CycloneDX
       unless Hash::VALID_ALGORITHMS.includes?(hash.algorithm)
         add_error("#{path}.alg", "invalid hash algorithm '#{hash.algorithm}', valid: #{Hash::VALID_ALGORITHMS.join(", ")}")
       end
-      unless utf8_match?(hash.content, HASH_CONTENT_PATTERN)
+      width = Hash::DIGEST_LENGTHS[hash.algorithm]?
+      if !utf8_match?(hash.content, HASH_CONTENT_PATTERN)
         add_error("#{path}.content", "'#{hash.content}' is not a hex digest of 32, 40, 64, 96 or 128 characters")
+      elsif width && hash.content.bytesize != width
+        add_error("#{path}.content", "#{hash.algorithm} requires #{width} hexadecimal characters")
       end
     end
 

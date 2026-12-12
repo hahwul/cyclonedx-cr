@@ -561,6 +561,19 @@ describe CycloneDX::Validator do
       end
     end
 
+    it "checks fixed digest widths against the algorithm even for schema-sized hex strings" do
+      {"MD5" => 32, "SHA-1" => 40, "SHA-256" => 64, "SHA3-384" => 96,
+       "BLAKE2b-512" => 128, "Streebog-256" => 64}.each do |algorithm, width|
+        valid = CycloneDX::Hash.new(algorithm, "a" * width)
+        wrong = CycloneDX::Hash.new(algorithm, "f" * (width == 32 ? 64 : 32))
+        comp = CycloneDX::Component.new(name: "lib", version: "1", hashes: [valid, wrong])
+        validator = CycloneDX::Validator.new
+        validator.validate(CycloneDX::BOM.new([comp], "1.7")).should be_false
+        validator.errors.map(&.path).should eq(["$.components[0].hashes[1].content"])
+        validator.errors.first.message.should contain(width.to_s)
+      end
+    end
+
     it "rejects hash content that is not a hex digest" do
       ok = CycloneDX::Hash.new("SHA-1", "a" * 40)
       bad = CycloneDX::Hash.new("SHA-256", "not-hex")
