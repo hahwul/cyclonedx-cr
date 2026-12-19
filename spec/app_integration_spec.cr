@@ -708,7 +708,8 @@ describe "App Integration" do
         "charlie@1.0.0"    => [] of String,
         # delta's development_dependencies are never installed, so not edges.
         "delta@1.0.0" => ["charlie@1.0.0", "echo@1.0.0"],
-        "echo@1.0.0"  => [] of String,
+        # Keep the back edge in a development cycle, but omit the self edge.
+        "echo@1.0.0" => ["delta@1.0.0"],
       })
       aggregates(bom).should eq({"complete" => edges(bom).keys})
     end
