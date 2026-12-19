@@ -388,13 +388,15 @@ class App
   # Every shard name reachable from `roots`, and whether every edge on the way
   # was known (each name is locked and its shard.yml was read).
   private def reachable(roots : Set(String), declared : Hash(String, Array(String)?)) : {Set(String), Bool}
-    seen = Set(String).new
+    # Mark nodes on enqueue so shared dependencies occupy one queue slot
+    # even in a dense graph or a cycle.
+    seen = roots.dup
     known = true
-    queue = Deque.new(roots.to_a)
+    queue = Deque(String).new(roots.size)
+    roots.each { |root| queue << root }
     while name = queue.shift?
-      next unless seen.add?(name)
       if deps = declared[name]?
-        queue.concat(deps)
+        deps.each { |dep| queue << dep if seen.add?(dep) }
       else
         known = false
       end
@@ -767,15 +769,18 @@ class App
         next
       end
 
-      missing = deps.reject { |dep| lookup.has_key?(dep) }
-      missing.each do |dep|
-        warn("`#{ref}` depends on `#{dep}`, which is not in shard.lock.")
+      complete = true
+      depends_on = [] of String
+      deps.each do |dep|
+        if target = lookup[dep]?
+          depends_on << target unless target == ref
+        else
+          complete = false
+          warn("`#{ref}` depends on `#{dep}`, which is not in shard.lock.")
+        end
       end
-      aggregates[missing.empty? ? COMPOSITION_COMPLETE : COMPOSITION_INCOMPLETE] << ref
-
-      # A shard listing itself is not an edge.
-      depends_on = deps.compact_map { |dep| lookup[dep]? }.reject(ref).uniq!
-      graph << CycloneDX::Dependency.new(ref: ref, depends_on: depends_on)
+      aggregates[complete ? COMPOSITION_COMPLETE : COMPOSITION_INCOMPLETE] << ref
+      graph << CycloneDX::Dependency.new(ref: ref, depends_on: depends_on.uniq!)
     end
 
     {graph, aggregates.reject { |_, group| group.empty? }}

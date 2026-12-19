@@ -1,2 +1,7 @@
 name: echo
 version: 1.0.0
+dependencies:
+  delta:
+    github: owner/delta
+  echo:
+    github: owner/echo
