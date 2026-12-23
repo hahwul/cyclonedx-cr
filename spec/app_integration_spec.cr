@@ -542,6 +542,9 @@ describe "App Integration" do
       purls["gh_escaped_path"].should eq("pkg:github/owner/repo@v1.0.0")
       purls["gl_escaped_subgroup"].should eq("pkg:gitlab/Team/Sub_group/Repo@v1.0.0")
       purls["gl_escaped_separator"]?.should be_nil
+      purls["gl_lower_slash"]?.should be_nil
+      purls["gl_dot_segment"]?.should be_nil
+      purls["gl_literal_escape"].should eq("pkg:gitlab/Team/Sub%252Fgroup/Repo@v1.0.0")
     end
 
     it "keeps subgroup separators while encoding reserved path and version bytes" do
