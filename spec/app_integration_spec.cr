@@ -544,6 +544,10 @@ describe "App Integration" do
       purls["gl_escaped_separator"]?.should be_nil
     end
 
+    it "keeps subgroup separators while encoding reserved path and version bytes" do
+      canon_purls["gl_reserved"].should eq("pkg:gitlab/My%20Team/Sub%2Bgroup/Repo%40home@1.0.0%2Brc.1")
+    end
+
     it "lowercases the namespace/name for github (case-insensitive type)" do
       canon_purls["gh_upper"].should eq("pkg:github/sysexitcode/foo@v1.0.0")
     end

@@ -42,3 +42,6 @@ shards:
   gl_escaped_separator:
     git: https://gitlab.com/Team/Sub%2Fgroup/Repo.git
     version: 1.0.0
+  gl_reserved:
+    git: https://gitlab.com/My%20Team/Sub%2Bgroup/Repo%40home.git
+    version: "1.0.0+rc.1"

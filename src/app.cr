@@ -905,9 +905,8 @@ class App
     path = path.rchop(".git").strip('/') if path.ends_with?(".git")
     return if path.empty?
 
-    segments = path.split('/')
-    return unless min_segments <= segments.size <= max_segments
-    return if segments.any?(&.empty?)
+    return if path.includes?("//")
+    return unless min_segments <= path.count('/') + 1 <= max_segments
     path
   end
 
@@ -934,22 +933,14 @@ class App
   # `@version` component entirely rather than to assert one.
   private def build_purl(prefix : String, repo_path : String, version : String?, lowercase : Bool) : String
     repo_path = repo_path.downcase if lowercase
-    purl = "#{prefix}#{encode_purl_path(repo_path)}"
-    return purl if version.nil? || version.empty?
-    "#{purl}@#{encode_purl_segment(version)}"
-  end
-
-  # Percent-encodes a single PURL component. `URI.encode_path_segment` leaves
-  # exactly the PURL unreserved set (A-Z a-z 0-9 . - _ ~) untouched and encodes
-  # everything else, which matches the spec's component encoding rules.
-  private def encode_purl_segment(value : String) : String
-    URI.encode_path_segment(value)
-  end
-
-  # Percent-encodes a "namespace/name" path one slash-delimited segment at a
-  # time so the '/' separators are preserved while reserved characters inside
-  # each segment are still encoded.
-  private def encode_purl_path(path : String) : String
-    path.split('/').map { |segment| encode_purl_segment(segment) }.join('/')
+    String.build do |io|
+      io << prefix
+      # Only the repository path may contain unescaped slash separators.
+      URI.encode_path(io, repo_path)
+      if version && !version.empty?
+        io << '@'
+        URI.encode_path_segment(io, version)
+      end
+    end
   end
 end
