@@ -883,13 +883,17 @@ class App
     uri = URI.parse(url)
     host = uri.host
     return if host.nil? || host.empty?
-    return if uri.path.matches?(/%(?![0-9a-fA-F]{2})/)
-
-    # Decode URL escapes before suffix stripping and case normalization. An
-    # escaped slash inside a segment cannot be a repository path separator.
-    segments = uri.path.split('/').map { |segment| URI.decode(segment) }
-    return if segments.any? { |segment| !segment.valid_encoding? || segment.matches?(/[\/[:cntrl:]]/) || segment.in?(".", "..") }
-    {host.downcase, segments.join('/')}
+    # Reject malformed escapes and encoded separators before decoding the
+    # whole path. A literal %252F must still decode exactly once to %2F.
+    path = uri.path
+    return unless path.valid_encoding?
+    if path.includes?('%')
+      return if path.matches?(/%2[fF]|%(?![0-9a-fA-F]{2})/)
+      path = URI.decode(path)
+      return unless path.valid_encoding?
+    end
+    return if path.matches?(/[[:cntrl:]]|(?:\A|\/)\.{1,2}(?:\/|\z)/)
+    {host.downcase, path}
   rescue URI::Error | OverflowError # a port too big for Int32
     nil
   end
