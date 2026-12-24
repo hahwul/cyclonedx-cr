@@ -279,7 +279,7 @@ class App
 
     # `shard.lock` is a flat list: it records what is installed, not which shard
     # required which. The edges come from each installed shard's own shard.yml.
-    declared = installed_dependencies(locked, install_path(options.shard_file))
+    declared = installed_dependencies(locked, install_path(options.shard_file), options.max_input_bytes)
     direct = (shard.runtime_dependency_names | shard.dev_dependency_names).to_a
     optional = dev_only_names(shard, declared)
 
@@ -340,7 +340,7 @@ class App
   # shard.yml, or nil when they are unknown. shards installs only a
   # dependency's `dependencies`, never its `development_dependencies`, so those
   # are its edges.
-  private def installed_dependencies(locked : Hash(String, ShardLockEntry), install_dir : String) : Hash(String, Array(String)?)
+  private def installed_dependencies(locked : Hash(String, ShardLockEntry), install_dir : String, limit : Int32?) : Hash(String, Array(String)?)
     declared = {} of String => Array(String)?
     if !locked.empty? && !Dir.exists?(install_dir)
       warn("`#{install_dir}` not found; run `shards install` to record transitive dependencies. Their dependency graph is reported as unknown.")
@@ -348,9 +348,9 @@ class App
       return declared
     end
 
-    installed = installed_shards(install_dir)
+    installed = installed_shards(install_dir, limit)
     locked.each do |name, details|
-      declared[name] = installed_shard_dependencies(name, details, install_dir, installed)
+      declared[name] = installed_shard_dependencies(name, details, install_dir, installed, limit)
     end
     declared
   end
@@ -359,7 +359,7 @@ class App
   # be trusted: its shard.yml is unreadable, or shards recorded a different
   # version or Git source (e.g. a CI cache restored from an older lock).
   private def installed_shard_dependencies(name : String, details : ShardLockEntry, install_dir : String,
-                                           installed : Hash(String, ShardLockEntry)) : Array(String)?
+                                           installed : Hash(String, ShardLockEntry), limit : Int32?) : Array(String)?
     # The name comes from shard.lock; one that is not a single path segment
     # (`../x`, `a/b`) is not a directory shards could have installed to, and a
     # NUL byte cannot be in a path at all.
@@ -381,7 +381,7 @@ class App
       end
     end
 
-    File.open(path) { |file| ShardFile.from_yaml(file) }.runtime_dependency_names.to_a
+    load_yaml(path, ShardFile, limit).runtime_dependency_names.to_a
   rescue ex : IO::Error | YAML::ParseException
     warn("could not read `#{path}` (#{ex.message}); the dependencies of `#{name}` are unknown.")
     nil
@@ -389,8 +389,8 @@ class App
 
   # What shards recorded installing (`<install dir>/.shards.info`, same shape as
   # shard.lock), or nothing when that file is absent or unreadable.
-  private def installed_shards(install_dir : String) : Hash(String, ShardLockEntry)
-    File.open(File.join(install_dir, ".shards.info")) { |file| ShardLockFile.from_yaml(file) }.shards
+  private def installed_shards(install_dir : String, limit : Int32?) : Hash(String, ShardLockEntry)
+    load_yaml(File.join(install_dir, ".shards.info"), ShardLockFile, limit).shards
   rescue IO::Error | YAML::ParseException
     {} of String => ShardLockEntry
   end

@@ -1133,3 +1133,24 @@ describe "CLI input byte limits" do
     end
   end
 end
+
+describe "Installed metadata byte limits" do
+  it "reports an oversized dependency manifest even when metadata is optional" do
+    install = File.tempname("installed")
+    Dir.mkdir_p(File.join(install, "kemal"))
+    path = File.join(install, "kemal", "shard.yml")
+    begin
+      File.write(path, "name: kemal\n#" + "x" * 256)
+      args = ["-s", "#{FIXTURES}/minimal_shard.yml", "-i", "#{FIXTURES}/shard.lock", "--max-input-bytes", "200"]
+      err = IO::Memory.new
+      status = Process.run(BINARY, args, env: {"SHARDS_INSTALL_PATH" => install}, error: err, output: IO::Memory.new)
+      status.success?.should be_false
+      err.to_s.should contain("--max-input-bytes")
+      err.to_s.should contain(path)
+    ensure
+      File.delete?(path)
+      Dir.delete(File.dirname(path))
+      Dir.delete(install)
+    end
+  end
+end
