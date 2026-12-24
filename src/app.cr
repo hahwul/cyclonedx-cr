@@ -99,11 +99,16 @@ class App
     output_file : String,
     spec_version : String,
     output_format : String,
-    reproducible : Bool do
+    reproducible : Bool,
+    max_input_bytes : Int32? = nil do
     # The BOM serial number to use, or nil to let a random one be generated.
     def serial_number : String?
       REPRODUCIBLE_SERIAL_NUMBER if reproducible
     end
+  end
+
+  # A configured size limit is a hard failure even for optional metadata.
+  private class InputTooLarge < Exception
   end
 
   # Runs the main application logic.
@@ -115,6 +120,9 @@ class App
     bom = generate_bom(options)
     exit(1) unless validate_bom(bom)
     write_output(bom, options)
+  rescue ex : InputTooLarge
+    STDERR.puts "Error: #{ex.message}"
+    exit(1)
   end
 
   # Runs the library validator over the assembled BOM before it is written.
@@ -160,6 +168,7 @@ class App
     output_file = ""
     spec_version = DEFAULT_VERSION
     output_format = DEFAULT_FORMAT
+    max_input_bytes = nil
     reproducible = false
 
     OptionParser.parse do |parser|
@@ -169,6 +178,18 @@ class App
       parser.on("-o FILE", "--output=FILE", "Output file path (default: stdout)") { |file| output_file = file }
       parser.on("--spec-version VERSION", "CycloneDX spec version (options: #{SUPPORTED_VERSIONS.join(", ")}, default: #{DEFAULT_VERSION})") { |v| spec_version = v }
       parser.on("--output-format FORMAT", "Output format (options: #{SUPPORTED_FORMATS.join(", ")}, default: #{DEFAULT_FORMAT})") { |format| output_format = format.downcase }
+      parser.on("--max-input-bytes BYTES", "Limit each input YAML file to BYTES") do |value|
+        if max_input_bytes
+          STDERR.puts "Error: specify --max-input-bytes only once."
+          exit(1)
+        end
+        limit = value.to_i32?
+        unless limit && limit >= 0
+          STDERR.puts "Error: --max-input-bytes requires a non-negative 32-bit integer."
+          exit(1)
+        end
+        max_input_bytes = limit
+      end
       parser.on("--reproducible", "Pin the timestamp and serial number so repeated runs over unchanged inputs (shard.yml, shard.lock, installed lib/) produce identical output") { reproducible = true }
       parser.on("-h", "--help", "Show this help") do
         puts parser
@@ -213,7 +234,8 @@ class App
       output_file: output_file,
       spec_version: spec_version,
       output_format: output_format,
-      reproducible: reproducible
+      reproducible: reproducible,
+      max_input_bytes: max_input_bytes
     )
   end
 
@@ -254,14 +276,14 @@ class App
 
   # Generates the BOM from input files.
   private def generate_bom(options : Options) : CycloneDX::BOM
-    shard = read_yaml_file(options.shard_file, ShardFile)
+    shard = read_yaml_file(options.shard_file, ShardFile, options.max_input_bytes)
     main_component = parse_main_component(shard, options.spec_version)
     main_ref = generate_bom_ref(shard.name, shard.version)
-    locked = locked_shards(options.shard_lock_file, main_ref)
+    locked = locked_shards(options.shard_lock_file, main_ref, options.max_input_bytes)
 
     # `shard.lock` is a flat list: it records what is installed, not which shard
     # required which. The edges come from each installed shard's own shard.yml.
-    declared = installed_dependencies(locked, install_path(options.shard_file))
+    declared = installed_dependencies(locked, install_path(options.shard_file), options.max_input_bytes)
     direct = (shard.runtime_dependency_names | shard.dev_dependency_names).to_a
     optional = dev_only_names(shard, declared)
 
@@ -322,7 +344,7 @@ class App
   # shard.yml, or nil when they are unknown. shards installs only a
   # dependency's `dependencies`, never its `development_dependencies`, so those
   # are its edges.
-  private def installed_dependencies(locked : Hash(String, ShardLockEntry), install_dir : String) : Hash(String, Array(String)?)
+  private def installed_dependencies(locked : Hash(String, ShardLockEntry), install_dir : String, limit : Int32?) : Hash(String, Array(String)?)
     declared = {} of String => Array(String)?
     if !locked.empty? && !Dir.exists?(install_dir)
       warn("`#{install_dir}` not found; run `shards install` to record transitive dependencies. Their dependency graph is reported as unknown.")
@@ -330,9 +352,9 @@ class App
       return declared
     end
 
-    installed = installed_shards(install_dir)
+    installed = installed_shards(install_dir, limit)
     locked.each do |name, details|
-      declared[name] = installed_shard_dependencies(name, details, install_dir, installed)
+      declared[name] = installed_shard_dependencies(name, details, install_dir, installed, limit)
     end
     declared
   end
@@ -341,7 +363,7 @@ class App
   # be trusted: its shard.yml is unreadable, or shards recorded a different
   # version or Git source (e.g. a CI cache restored from an older lock).
   private def installed_shard_dependencies(name : String, details : ShardLockEntry, install_dir : String,
-                                           installed : Hash(String, ShardLockEntry)) : Array(String)?
+                                           installed : Hash(String, ShardLockEntry), limit : Int32?) : Array(String)?
     # The name comes from shard.lock; one that is not a single path segment
     # (`../x`, `a/b`) is not a directory shards could have installed to, and a
     # NUL byte cannot be in a path at all.
@@ -363,7 +385,7 @@ class App
       end
     end
 
-    File.open(path) { |file| ShardFile.from_yaml(file) }.runtime_dependency_names.to_a
+    load_yaml(path, ShardFile, limit).runtime_dependency_names.to_a
   rescue ex : IO::Error | YAML::ParseException
     warn("could not read `#{path}` (#{ex.message}); the dependencies of `#{name}` are unknown.")
     nil
@@ -371,8 +393,8 @@ class App
 
   # What shards recorded installing (`<install dir>/.shards.info`, same shape as
   # shard.lock), or nothing when that file is absent or unreadable.
-  private def installed_shards(install_dir : String) : Hash(String, ShardLockEntry)
-    File.open(File.join(install_dir, ".shards.info")) { |file| ShardLockFile.from_yaml(file) }.shards
+  private def installed_shards(install_dir : String, limit : Int32?) : Hash(String, ShardLockEntry)
+    load_yaml(File.join(install_dir, ".shards.info"), ShardLockFile, limit).shards
   rescue IO::Error | YAML::ParseException
     {} of String => ShardLockEntry
   end
@@ -454,9 +476,21 @@ class App
     end
   end
 
-  # Reads and parses a YAML file into the specified type.
-  private def read_yaml_file(file_path : String, type : T.class) : T forall T
-    File.open(file_path) { |file| T.from_yaml(file) }
+  # Read from the opened stream so pipes and regular files share the same cap.
+  private def load_yaml(path : String, type : T.class, limit : Int32?) : T forall T
+    File.open(path) do |file|
+      next T.from_yaml(file) unless limit
+      data = IO::Sized.new(file, limit).gets_to_end
+      if data.bytesize == limit && file.read_byte
+        raise InputTooLarge.new("#{path.inspect} exceeds --max-input-bytes (#{limit}).")
+      end
+      T.from_yaml(data)
+    end
+  end
+
+  # Report errors for required input files.
+  private def read_yaml_file(file_path : String, type : T.class, limit : Int32?) : T forall T
+    load_yaml(file_path, type, limit)
   rescue ex : YAML::ParseException
     # `YAML::Serializable` raises `YAML::ParseException` both for invalid YAML
     # syntax and for valid YAML that is missing a required attribute. The two
@@ -686,8 +720,8 @@ class App
   # same bom-ref violates the CycloneDX uniqueness constraint (the XSD enforces
   # it) and is semantically a self-reference. That happens when a `shard.lock`
   # re-lists the project itself, or a dependency shares its exact name@version.
-  private def locked_shards(file_path : String, main_ref : String) : Hash(String, ShardLockEntry)
-    lock_file = read_yaml_file(file_path, ShardLockFile)
+  private def locked_shards(file_path : String, main_ref : String, limit : Int32?) : Hash(String, ShardLockEntry)
+    lock_file = read_yaml_file(file_path, ShardLockFile, limit)
 
     lock_file.shards.reject do |name, details|
       if name.blank?
