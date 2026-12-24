@@ -1124,6 +1124,7 @@ describe "CLI input byte limits" do
     Process.run(BINARY, args + ["--max-input-bytes", limit.to_s], output: IO::Memory.new).success?.should be_true
     {args + ["--max-input-bytes", (limit - 1).to_s],
      ["-s", manifest, "-i", "#{FIXTURES}/shard.lock", "--max-input-bytes=30"],
+     args + ["--max-input-bytes=0", "--max-input-bytes=100"],
      args + ["--max-input-bytes", "invalid"]}.each do |argv|
       out_io = IO::Memory.new
       err = IO::Memory.new

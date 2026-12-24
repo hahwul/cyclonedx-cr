@@ -179,6 +179,10 @@ class App
       parser.on("--spec-version VERSION", "CycloneDX spec version (options: #{SUPPORTED_VERSIONS.join(", ")}, default: #{DEFAULT_VERSION})") { |v| spec_version = v }
       parser.on("--output-format FORMAT", "Output format (options: #{SUPPORTED_FORMATS.join(", ")}, default: #{DEFAULT_FORMAT})") { |format| output_format = format.downcase }
       parser.on("--max-input-bytes BYTES", "Limit each input YAML file to BYTES") do |value|
+        if max_input_bytes
+          STDERR.puts "Error: specify --max-input-bytes only once."
+          exit(1)
+        end
         limit = value.to_i32?
         unless limit && limit >= 0
           STDERR.puts "Error: --max-input-bytes requires a non-negative 32-bit integer."
