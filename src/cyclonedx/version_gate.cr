@@ -578,7 +578,7 @@ module CycloneDX
       gated = context ? GATED[context]? : nil
 
       # Collect children first; mutating the tree while iterating is unsafe.
-      children = node.children.select(&.element?).to_a
+      children = node.children.select(&.element?)
 
       children.each do |child|
         if gated && (min = gated[child.name]?) && newer?(min, spec_version)
@@ -594,11 +594,11 @@ module CycloneDX
         strip_xml_attrs(child, spec_version)
         downgrade_xml_enums(child, spec_version)
 
-        had_children = child.children.any?(&.element?)
+        next unless child.children.any?(&.element?)
         strip_xml(child, spec_version)
         # Mirrors `emptied_by_filter?` for containers. A dependency's ref
         # still identifies a graph node even when it has no edges.
-        child.unlink if child.name != "dependency" && had_children && child.children.none?(&.element?)
+        child.unlink if child.name != "dependency" && child.children.none?(&.element?)
       end
     end
 
