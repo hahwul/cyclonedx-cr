@@ -1155,3 +1155,57 @@ describe "Installed metadata byte limits" do
     end
   end
 end
+
+{% if flag?(:linux) %}
+  describe "Standard output errors" do
+    it "returns a failure when the output device cannot accept the BOM" do
+      args = ["-s", "#{FIXTURES}/minimal_shard.yml", "-i", "#{FIXTURES}/empty_lock.lock"]
+      {"json", "csv"}.each do |format|
+        err = IO::Memory.new
+        File.open("/dev/full", "w") do |device|
+          Process.run(BINARY, args + ["--output-format", format], output: device, error: err).success?.should be_false
+        end
+        err.to_s.should contain("Could not write SBOM to stdout")
+        err.to_s.should_not contain("Unhandled exception")
+      end
+    end
+  end
+{% end %}
+
+describe "Atomic SBOM output" do
+  it "publishes complete files and refuses links and stdout" do
+    dir = File.tempname("sbom-output")
+    Dir.mkdir(dir)
+    path = File.join(dir, "report")
+    link = File.join(dir, "link")
+    args = ["-s", "#{FIXTURES}/minimal_shard.yml", "-i", "#{FIXTURES}/empty_lock.lock", "--atomic-output"]
+    begin
+      File.write(path, "old")
+      File.symlink(path, link)
+      Process.run(BINARY, args, error: IO::Memory.new).success?.should be_false
+      Process.run(BINARY, args + ["-o", link], error: IO::Memory.new).success?.should be_false
+      File.read(path).should eq("old")
+      {% if flag?(:linux) %}
+        # The staging name fits, but the final name exceeds NAME_MAX.
+        too_long = File.join(dir, "x" * 300)
+        err = IO::Memory.new
+        Process.run(BINARY, args + ["-o", too_long], error: err).success?.should be_false
+        err.to_s.should contain("Could not write")
+        Dir.children(dir).sort.should eq(["link", "report"])
+        File.read(path).should eq("old")
+      {% end %}
+      {"json", "xml", "csv"}.each do |format|
+        flags = ["--reproducible", "--output-format", format, "-o", path]
+        Process.run(BINARY, args + flags, error: IO::Memory.new).success?.should be_true
+        atomic = File.read(path)
+        Process.run(BINARY, args[0, 4] + flags, error: IO::Memory.new).success?.should be_true
+        File.read(path).should eq(atomic)
+        Dir.children(dir).sort.should eq(["link", "report"])
+      end
+    ensure
+      File.delete?(link)
+      File.delete?(path)
+      Dir.delete(dir)
+    end
+  end
+end

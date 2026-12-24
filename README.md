@@ -82,10 +82,21 @@ Usage: cyclonedx-cr [arguments]
     -o FILE, --output=FILE           Output file path (default: stdout)
     --spec-version VERSION           CycloneDX spec version (options: 1.4, 1.5, 1.6, 1.7, default: 1.6)
     --output-format FORMAT           Output format (options: json, xml, csv, default: json)
+    --atomic-output                  Publish the finished file by rename
     --reproducible                   Pin the timestamp and serial number so repeated runs over unchanged inputs produce identical output
     -h, --help                       Show this help
     -v, --version                    Show the version
 ```
+
+### Replacing a report
+
+Use `cyclonedx-cr --atomic-output -o sbom.json` to keep an existing report
+available while the next one is written. The CLI closes a private temporary
+file in the destination directory and renames it only after writing succeeds.
+This requires directory write access and replaces the file and its permissions.
+Use a regular file path. Standard output, symlinks and devices are unsupported
+in this mode. Rename provides atomic visibility on supporting filesystems
+without guaranteeing persistence after a power failure.
 
 ### Reproducible output
 
