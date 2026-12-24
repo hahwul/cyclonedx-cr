@@ -1085,3 +1085,33 @@ describe "App Integration" do
     end
   end
 end
+
+describe "SBOM output destination" do
+  it "refuses to overwrite the manifest or a linked lock file" do
+    dir = File.tempname("sbom-inputs")
+    Dir.mkdir(dir)
+    manifest = File.join(dir, "shard.yml")
+    lock = File.join(dir, "shard.lock")
+    link = File.join(dir, "result.csv")
+    begin
+      original_manifest = File.read("#{FIXTURES}/minimal_shard.yml")
+      original_lock = File.read("#{FIXTURES}/empty_lock.lock")
+      File.write(manifest, original_manifest)
+      File.write(lock, original_lock)
+      File.symlink(lock, link)
+      {manifest, link}.each do |target|
+        stderr = IO::Memory.new
+        args = ["-s", manifest, "-i", lock, "-o", target, "--output-format", "csv"]
+        Process.run(BINARY, args, error: stderr).success?.should be_false
+        stderr.to_s.should contain("would overwrite input")
+        File.read(manifest).should eq(original_manifest)
+        File.read(lock).should eq(original_lock)
+      end
+    ensure
+      File.delete?(link)
+      File.delete?(lock)
+      File.delete?(manifest)
+      Dir.delete(dir)
+    end
+  end
+end

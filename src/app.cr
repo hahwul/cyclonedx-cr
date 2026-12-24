@@ -237,10 +237,17 @@ class App
   # process substitution (`-s <(...)`) are pipes.
   private def validate_input_files(options : Options) : Bool
     valid = true
+    output = File.info?(options.output_file) unless options.output_file.empty?
     {options.shard_file, options.shard_lock_file}.each do |path|
-      next if File.exists?(path) && !File.directory?(path)
-      STDERR.puts "Error: `#{path}` not found."
-      valid = false
+      input = File.info?(path)
+      if !input || input.directory?
+        STDERR.puts "Error: `#{path}` not found."
+        valid = false
+      elsif output && input.file? && input.same_file?(output)
+        # Compare file identity so alternate paths and links count too.
+        STDERR.puts "Error: Output would overwrite input `#{path}`."
+        valid = false
+      end
     end
     valid
   end
