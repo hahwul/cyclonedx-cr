@@ -100,7 +100,8 @@ class App
     spec_version : String,
     output_format : String,
     reproducible : Bool,
-    max_input_bytes : Int32? = nil do
+    max_input_bytes : Int32? = nil,
+    atomic_output : Bool = false do
     # The BOM serial number to use, or nil to let a random one be generated.
     def serial_number : String?
       REPRODUCIBLE_SERIAL_NUMBER if reproducible
@@ -168,6 +169,7 @@ class App
     output_file = ""
     spec_version = DEFAULT_VERSION
     output_format = DEFAULT_FORMAT
+    atomic_output = false
     max_input_bytes = nil
     reproducible = false
 
@@ -178,6 +180,7 @@ class App
       parser.on("-o FILE", "--output=FILE", "Output file path (default: stdout)") { |file| output_file = file }
       parser.on("--spec-version VERSION", "CycloneDX spec version (options: #{SUPPORTED_VERSIONS.join(", ")}, default: #{DEFAULT_VERSION})") { |v| spec_version = v }
       parser.on("--output-format FORMAT", "Output format (options: #{SUPPORTED_FORMATS.join(", ")}, default: #{DEFAULT_FORMAT})") { |format| output_format = format.downcase }
+      parser.on("--atomic-output", "Publish a regular output file by rename using private temporary file permissions") { atomic_output = true }
       parser.on("--max-input-bytes BYTES", "Limit each input YAML file to BYTES") do |value|
         if max_input_bytes
           STDERR.puts "Error: specify --max-input-bytes only once."
@@ -235,12 +238,21 @@ class App
       spec_version: spec_version,
       output_format: output_format,
       reproducible: reproducible,
-      max_input_bytes: max_input_bytes
+      max_input_bytes: max_input_bytes,
+      atomic_output: atomic_output
     )
   end
 
   # Validates the parsed options.
   private def validate_options(options : Options) : Bool
+    if options.atomic_output
+      target = File.info?(options.output_file, follow_symlinks: false) unless options.output_file.empty?
+      if options.output_file.empty? || (target && !target.file?)
+        STDERR.puts "Error: --atomic-output requires a regular file destination via --output."
+        return false
+      end
+    end
+
     unless SUPPORTED_VERSIONS.includes?(options.spec_version)
       STDERR.puts "Error: Unsupported spec version '#{options.spec_version}'. Supported versions are: #{SUPPORTED_VERSIONS.join(", ")}"
       return false
@@ -460,10 +472,12 @@ class App
       end
     else
       begin
-        if csv
-          File.open(options.output_file, "w") { |file| bom.to_csv(file) }
-        else
-          File.write(options.output_file, output_content.not_nil!)
+        write_file(options.output_file, options.atomic_output) do |file|
+          if csv
+            bom.to_csv(file)
+          else
+            file << output_content.not_nil!
+          end
         end
         STDERR.puts "SBOM successfully written to #{options.output_file} in #{options.output_format.upcase} format."
       rescue ex : IO::Error
@@ -471,6 +485,28 @@ class App
         STDERR.puts ex.message
         exit(1)
       end
+    end
+  end
+
+  # Close the staging file before publication so flush errors leave the
+  # previous report intact. A sibling file keeps the rename on one filesystem.
+  private def write_file(path : String, atomic : Bool, &) : Nil
+    unless atomic
+      File.open(path, "w") { |file| yield file }
+      return
+    end
+
+    staged = File.tempfile("sbom-", ".tmp", dir: File.dirname(path))
+    begin
+      begin
+        yield staged
+      ensure
+        staged.close
+      end
+      File.rename(staged.path, path)
+    rescue ex
+      File.delete?(staged.path)
+      raise ex
     end
   end
 

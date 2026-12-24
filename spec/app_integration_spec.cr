@@ -1171,3 +1171,32 @@ end
     end
   end
 {% end %}
+
+describe "Atomic SBOM output" do
+  it "publishes complete files and refuses links and stdout" do
+    dir = File.tempname("sbom-output")
+    Dir.mkdir(dir)
+    path = File.join(dir, "report")
+    link = File.join(dir, "link")
+    args = ["-s", "#{FIXTURES}/minimal_shard.yml", "-i", "#{FIXTURES}/empty_lock.lock", "--atomic-output"]
+    begin
+      File.write(path, "old")
+      File.symlink(path, link)
+      Process.run(BINARY, args, error: IO::Memory.new).success?.should be_false
+      Process.run(BINARY, args + ["-o", link], error: IO::Memory.new).success?.should be_false
+      File.read(path).should eq("old")
+      {"json", "xml", "csv"}.each do |format|
+        flags = ["--reproducible", "--output-format", format, "-o", path]
+        Process.run(BINARY, args + flags, error: IO::Memory.new).success?.should be_true
+        atomic = File.read(path)
+        Process.run(BINARY, args[0, 4] + flags, error: IO::Memory.new).success?.should be_true
+        File.read(path).should eq(atomic)
+        Dir.children(dir).sort.should eq(["link", "report"])
+      end
+    ensure
+      File.delete?(link)
+      File.delete?(path)
+      Dir.delete(dir)
+    end
+  end
+end
