@@ -448,3 +448,14 @@ describe CycloneDX::VersionGate do
     JSON.parse(bom.to_json)["annotations"][0]["annotator"]["component"]["authors"]?.should be_nil
   end
 end
+
+describe CycloneDX::VersionGate do
+  it "preserves nested violation paths and filters identically without diagnostics" do
+    json = %({"components":[{"name":"a"},{"name":"b","tags":["old"]}]})
+    found = [] of CycloneDX::VersionGate::Violation
+    filtered = CycloneDX::VersionGate.filter_json_any(json, "1.5", found)
+    found.map(&.path).should eq(["$.components[1]"])
+    filtered.should eq(JSON.parse(%({"components":[{"name":"a"},{"name":"b"}]})))
+    CycloneDX::VersionGate.filter_json_any(json, "1.5").should eq(filtered)
+  end
+end

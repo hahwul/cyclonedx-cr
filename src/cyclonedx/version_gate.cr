@@ -368,7 +368,8 @@ module CycloneDX
         # list of components, `hashes: [...]` a list of hashes.
         filtered = [] of JSON::Any
         arr.each_with_index do |value, i|
-          child = filter_node(value, spec_version, context, "#{path}[#{i}]", violations)
+          child_path = violations ? "#{path}[#{i}]" : path
+          child = filter_node(value, spec_version, context, child_path, violations)
           filtered << child if child
         end
         JSON::Any.new(filtered)
@@ -403,7 +404,7 @@ module CycloneDX
         shaped = collapse_evidence_identity(context, key, value, spec_version, path, violations)
         next unless shaped
         child = filter_node(shaped, spec_version, child_context(context, key),
-          "#{path}.#{key}", violations)
+          violations ? "#{path}.#{key}" : path, violations)
         next unless child
         # A container the filter emptied out is dropped rather than emitted as
         # `[]`, which would assert "none exist" instead of "none can be expressed
@@ -577,7 +578,7 @@ module CycloneDX
       gated = context ? GATED[context]? : nil
 
       # Collect children first; mutating the tree while iterating is unsafe.
-      children = node.children.select(&.element?).to_a
+      children = node.children.select(&.element?)
 
       children.each do |child|
         if gated && (min = gated[child.name]?) && newer?(min, spec_version)
@@ -593,11 +594,11 @@ module CycloneDX
         strip_xml_attrs(child, spec_version)
         downgrade_xml_enums(child, spec_version)
 
-        had_children = child.children.any?(&.element?)
+        next unless child.children.any?(&.element?)
         strip_xml(child, spec_version)
         # Mirrors `emptied_by_filter?` for containers. A dependency's ref
         # still identifies a graph node even when it has no edges.
-        child.unlink if child.name != "dependency" && had_children && child.children.none?(&.element?)
+        child.unlink if child.name != "dependency" && child.children.none?(&.element?)
       end
     end
 
