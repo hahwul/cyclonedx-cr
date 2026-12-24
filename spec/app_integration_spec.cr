@@ -1185,6 +1185,15 @@ describe "Atomic SBOM output" do
       Process.run(BINARY, args, error: IO::Memory.new).success?.should be_false
       Process.run(BINARY, args + ["-o", link], error: IO::Memory.new).success?.should be_false
       File.read(path).should eq("old")
+      {% if flag?(:linux) %}
+        # The staging name fits, but the final name exceeds NAME_MAX.
+        too_long = File.join(dir, "x" * 300)
+        err = IO::Memory.new
+        Process.run(BINARY, args + ["-o", too_long], error: err).success?.should be_false
+        err.to_s.should contain("Could not write")
+        Dir.children(dir).sort.should eq(["link", "report"])
+        File.read(path).should eq("old")
+      {% end %}
       {"json", "xml", "csv"}.each do |format|
         flags = ["--reproducible", "--output-format", format, "-o", path]
         Process.run(BINARY, args + flags, error: IO::Memory.new).success?.should be_true
