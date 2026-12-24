@@ -368,7 +368,8 @@ module CycloneDX
         # list of components, `hashes: [...]` a list of hashes.
         filtered = [] of JSON::Any
         arr.each_with_index do |value, i|
-          child = filter_node(value, spec_version, context, "#{path}[#{i}]", violations)
+          child_path = violations ? "#{path}[#{i}]" : path
+          child = filter_node(value, spec_version, context, child_path, violations)
           filtered << child if child
         end
         JSON::Any.new(filtered)
@@ -403,7 +404,7 @@ module CycloneDX
         shaped = collapse_evidence_identity(context, key, value, spec_version, path, violations)
         next unless shaped
         child = filter_node(shaped, spec_version, child_context(context, key),
-          "#{path}.#{key}", violations)
+          violations ? "#{path}.#{key}" : path, violations)
         next unless child
         # A container the filter emptied out is dropped rather than emitted as
         # `[]`, which would assert "none exist" instead of "none can be expressed
