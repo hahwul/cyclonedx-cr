@@ -1115,3 +1115,21 @@ describe "SBOM output destination" do
     end
   end
 end
+
+describe "CLI input byte limits" do
+  it "bounds the manifest and lock independently before writing output" do
+    manifest = "#{FIXTURES}/minimal_shard.yml"
+    args = ["-s", manifest, "-i", "#{FIXTURES}/empty_lock.lock"]
+    limit = File.size(manifest)
+    Process.run(BINARY, args + ["--max-input-bytes", limit.to_s], output: IO::Memory.new).success?.should be_true
+    {args + ["--max-input-bytes", (limit - 1).to_s],
+     ["-s", manifest, "-i", "#{FIXTURES}/shard.lock", "--max-input-bytes=30"],
+     args + ["--max-input-bytes", "invalid"]}.each do |argv|
+      out_io = IO::Memory.new
+      err = IO::Memory.new
+      Process.run(BINARY, argv, output: out_io, error: err).success?.should be_false
+      err.to_s.should contain("--max-input-bytes")
+      out_io.size.should eq(0)
+    end
+  end
+end
