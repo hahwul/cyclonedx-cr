@@ -446,10 +446,17 @@ class App
     output_content = serialize_bom(bom, options.output_format) unless csv
 
     if options.output_file.empty?
-      if csv
-        bom.to_csv(STDOUT)
-      else
-        puts output_content
+      begin
+        if csv
+          bom.to_csv(STDOUT)
+        else
+          puts output_content
+        end
+        # Report delayed pipe and device failures before returning success.
+        STDOUT.flush
+      rescue ex : IO::Error
+        STDERR.puts "Error: Could not write SBOM to stdout: #{ex.message}"
+        exit(1)
       end
     else
       begin

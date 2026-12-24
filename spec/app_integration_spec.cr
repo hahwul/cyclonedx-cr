@@ -1155,3 +1155,19 @@ describe "Installed metadata byte limits" do
     end
   end
 end
+
+{% if flag?(:linux) %}
+  describe "Standard output errors" do
+    it "returns a failure when the output device cannot accept the BOM" do
+      args = ["-s", "#{FIXTURES}/minimal_shard.yml", "-i", "#{FIXTURES}/empty_lock.lock"]
+      {"json", "csv"}.each do |format|
+        err = IO::Memory.new
+        File.open("/dev/full", "w") do |device|
+          Process.run(BINARY, args + ["--output-format", format], output: device, error: err).success?.should be_false
+        end
+        err.to_s.should contain("Could not write SBOM to stdout")
+        err.to_s.should_not contain("Unhandled exception")
+      end
+    end
+  end
+{% end %}
