@@ -1,4 +1,5 @@
 require "spec"
+require "uri"
 
 # Shared helpers for validating generated BOMs against the *official* CycloneDX
 # schemas vendored under `spec/schemas/`.
@@ -19,8 +20,6 @@ module SchemaValidation
 
   XMLLINT = Process.find_executable("xmllint")
 
-  # `check-jsonschema` (pip) is preferred; `ajv` (npm) is accepted as a
-  # fallback. Both resolve the schemas' relative `$ref`s against SCHEMA_DIR.
   JSON_VALIDATOR = Process.find_executable("check-jsonschema")
 
   def schema_path(name : String) : String
@@ -39,8 +38,10 @@ module SchemaValidation
   # Validates `json` against the bundled `bom-<version>.schema.json`, returning
   # {success, stderr}.
   def json_schema_validate(json : String, version : String) : {Bool, String}
+    # Override the remote $id so relative references use the bundled schemas.
+    schema = schema_path("bom-#{version}.schema.json")
     run_validator(json, ".json", "check-jsonschema",
-      ["--schemafile", schema_path("bom-#{version}.schema.json")], nil)
+      ["--schemafile", schema, "--base-uri", "file://#{URI.encode_path(schema)}"], nil)
   end
 
   private def run_validator(document : String, suffix : String, command : String,
