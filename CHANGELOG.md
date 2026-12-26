@@ -1,102 +1,11 @@
 # Changelog
 
-## Unreleased
+## v2.0.0
 
-### Breaking
-- `CycloneDX::BOM#serial_number` is `String?`: a parsed BOM without
-  `serialNumber` (valid in every version) has none. `BOM.new` still always
-  assigns one, so only code reading it from a parsed BOM needs a nil check.
-- From spec 1.5 on, `metadata.tools` is the `{"components": [...]}` object, with
-  cyclonedx-cr as an `application` component (`group: hahwul`), instead of the
-  flat list 1.5 deprecated. 1.4 output keeps the list. Consumers that read
-  `metadata.tools` as an array from a 1.5+ BOM need to read the object form.
-- A single-term SPDX expression that is not a bare license-list id
-  (`Apache-2.0+`, `LicenseRef-Foo`, `DocumentRef-x:LicenseRef-y`) is now emitted
-  as an `expression`, not a license `name`. Only text that is not a valid SPDX
-  expression becomes a `name`; a bare id is still `license.id`. Expressions are
-  written in canonical form (list casing for ids and exceptions, upper-case
-  operators), so `mit and apache-2.0` becomes `MIT AND Apache-2.0` instead of
-  a `name`, and ` MIT` becomes `license.id`.
-
-### Fixed
-- `BOM.from_json` no longer rejects a document without `serialNumber`, which is
-  optional in every CycloneDX version (most VEX documents omit it). It stays
-  absent on output.
-- `to_xml` wrote `version="1"` whatever the BOM's `version` was; it now writes
-  the same value as `to_json`.
-- `Validator` raised `ArgumentError` on a string with invalid UTF-8 (from
-  `from_json`) and on an impossible date such as `2020-02-30T00:00:00Z`. It now
-  reports both as errors.
-- `Validator` accepted timestamps the schemas reject (a space instead of `T`,
-  lower case, `24:00:00`, a `+25:00` offset), hash content that is not a hex
-  digest, and a BOM `version` below 1 (1.5+). It also skipped components and
-  services in `metadata.tools`, `vulnerabilities[].tools`, `pedigree` and
-  annotators, and annotation timestamps.
-- The CLI rejected a pipe as input (`-i /dev/stdin`, `-s <(...)`) as "not
-  found".
-- A blank `commit:`, `tag:` or `branch:` in a v1.0 shard.lock reads as absent,
-  as `version` already did, instead of dropping the PURL version.
-
-### Changed
-- spdx.cr is updated to its current main. Text it now rejects as an SPDX
-  expression is emitted as a license `name` instead of an `expression`: a
-  detached `+` (`MIT +`, which SPDX Annex D does not allow), a malformed
-  `LicenseRef-`/`DocumentRef-` idstring (`LicenseRef-foo_bar`), white space
-  around the `:` of a `DocumentRef-…:LicenseRef-…`, and more than 10,000
-  AND/OR operators.
-- A `+git.commit.<sha>` version yields the commit whatever the SHA's length,
-  matching shards's own rule (`[0-9a-f]+` after a version). A SHA shorter than
-  7 characters used to leave the composite version in the forge PURL.
-- The vendored test schemas are refreshed to CycloneDX 1.7.2: `bom-1.7.xsd`,
-  and `spdx.schema.json`/`spdx.xsd` with the SPDX 3.29 license ids.
-- The dependency graph is now real. The root component depends only on its
-  direct dependencies from `shard.yml`, instead of on every locked shard, and
-  each locked shard carries the edges declared by its installed
-  `lib/<name>/shard.yml` (honouring `SHARDS_INSTALL_PATH`).
-- `compositions` now says per node how complete its edges are: `complete` when
-  everything was read, `incomplete` when a shard declares a dependency missing
-  from `shard.lock`, `unknown` when its `shard.yml` is not installed or
-  `lib/.shards.info` shows a different version installed than the lock pins.
-  Unknown shards are left out of the `dependencies` graph rather than listed as
-  leaves. Previously the whole graph was always `incomplete`.
-- Generate the SBOM after `shards install`: the README's GitHub Actions example
-  and this repository's release workflow now do.
-- Shards reachable only through `development_dependencies` are now `optional`
-  transitively, not just the direct ones; anything a runtime dependency reaches
-  stays `required`.
-- Forge PURLs for a released version now name the tag shards installs it from:
-  `pkg:github/kemalcr/kemal@v1.4.0`, not `@1.4.0`. shards only checks releases
-  out from `vX.Y.Z` tags, and GitHub/GitLab/Bitbucket do not resolve the bare
-  form. Commit-pinned versions still use the SHA.
-
-### Fixed
-- Credentials in a dependency's or the project's URL (`https://<token>@host/...`,
-  `https://user:<token>@host/...`) no longer end up in `externalReferences`.
-- `ssh://` remotes are recorded as `vcs` references like every other remote, so
-  a dependency fetched over ssh from an unknown host is no longer left with no
-  identifier at all.
-- A `vcs` reference drops the remote's query and fragment
-  (`?private_token=...`). A URL whose credentials cannot be split off cleanly
-  (an unencoded `@`, `/` or `#` in the token) is not recorded.
-- A git URL with a port too large to parse no longer crashes the run.
-- CSV cells starting with a tab, carriage return or line feed are quoted out too, per
-  OWASP's CSV-injection guidance.
-- A NUL in any string no longer crashes XML output; it becomes U+FFFD like the
-  other characters XML cannot carry.
-- Dependency names YAML would read as numbers keep their text: `010:` is the
-  shard `010`, not `8`, so its edge to the locked shard is found.
-- A shard.lock name that is not a single path segment (`../x`) or holds a NUL
-  is not looked up under `lib/`; its dependencies are reported as unknown.
-- The release workflow and the README's Action example install shards with
-  `--skip-postinstall --skip-executables` and check out without persisting
-  the token, since only the installed `shard.yml` files are needed.
-- An empty `version: ""` in `shard.yml` or `shard.lock` is treated as absent
-  instead of aborting with "the generated SBOM is not valid CycloneDX".
-- Warnings escape control characters, so a shard name or source carrying a
-  newline cannot start a line that CI runners parse as a workflow command.
-- SPDX expressions built from unknown ids keep falling back to a license `name`
-  with the next spdx.cr release, which reports unknown ids as errors rather than
-  warnings.
+- **Breaking** — Parsed BOMs can have a nil `serial_number`. For CycloneDX 1.5+, read tools from `metadata.tools.components`. SPDX expressions now use the `expression` field.
+- Derived dependency edges and development scope from installed shards, corrected forge PURLs and removed credentials from repository URLs.
+- Improved JSON and XML schema validation, version downgrades and round trips through CycloneDX 1.7.
+- Added streaming CSV, `--max-input-bytes` and `--atomic-output`. The CLI protects input files and reports write failures.
 
 ## v1.4.0
 
