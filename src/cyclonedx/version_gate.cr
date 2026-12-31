@@ -366,13 +366,15 @@ module CycloneDX
       elsif arr = node.as_a?
         # Array entries stay in the parent's context: `components: [...]` is a
         # list of components, `hashes: [...]` a list of hashes.
-        filtered = [] of JSON::Any
-        arr.each_with_index do |value, i|
-          child_path = violations ? "#{path}[#{i}]" : path
-          child = filter_node(value, spec_version, context, child_path, violations)
-          filtered << child if child
+        # The parsed tree belongs to this call. Compact it in place while
+        # reporting original indices, including entries removed earlier.
+        index = 0
+        arr.reject! do |value|
+          child_path = violations ? "#{path}[#{index}]" : path
+          index += 1
+          filter_node(value, spec_version, context, child_path, violations).nil?
         end
-        JSON::Any.new(filtered)
+        node
       else
         node
       end
@@ -383,50 +385,38 @@ module CycloneDX
                                    violations : Array(Violation)?) : JSON::Any
       gated = GATED[context]?
       json_only = GATED_JSON_ONLY[context]?
-      filtered = {} of String => JSON::Any
-
-      obj.each do |key, value|
+      obj.reject! do |key, value|
         if min = gated.try(&.[key]?) || json_only.try(&.[key]?)
           if newer?(min, spec_version)
             violations.try(&.<< Violation.new(path, key, min,
               "field '#{key}' requires specVersion >= #{min}, but BOM declares #{spec_version}"))
-            next
+            next true
           end
         end
 
         if downgraded = downgrade_enum(context, key, value, spec_version, path, violations)
-          filtered[key] = downgraded
-          next
+          obj.update(key) { downgraded }
+          next false
         end
 
         # Collapse repeated identities before filtering their fields so
         # discarded identities cannot report unrepairable enum violations.
         shaped = collapse_evidence_identity(context, key, value, spec_version, path, violations)
-        next unless shaped
+        next true unless shaped
+        # Remember the original container shape before recursion mutates it.
+        had_array_items = value.as_a?.try { |items| !items.empty? }
+        had_fields = value.as_h?.try { |fields| !fields.empty? }
         child = filter_node(shaped, spec_version, child_context(context, key),
           violations ? "#{path}.#{key}" : path, violations)
-        next unless child
-        # A container the filter emptied out is dropped rather than emitted as
-        # `[]`, which would assert "none exist" instead of "none can be expressed
-        # at this version". Containers that were already empty are preserved.
-        next if emptied_by_filter?(value, child)
-        filtered[key] = child
+        next true unless child
+        next true if had_array_items && child.as_a?.try(&.empty?)
+        next true if had_fields && child.as_h?.try(&.empty?)
+        # Only an array can have been replaced by a collapsed identity.
+        obj.update(key) { child } if value.as_a?
+        false
       end
 
-      JSON::Any.new(filtered)
-    end
-
-    # True when `filtered` is empty only because the filter removed everything
-    # the non-empty `original` held. Containers that were already empty are not
-    # the gate's doing and are left alone.
-    private def self.emptied_by_filter?(original : JSON::Any, filtered : JSON::Any) : Bool
-      if (before = original.as_a?) && (after = filtered.as_a?)
-        return after.empty? && !before.empty?
-      end
-      if (before = original.as_h?) && (after = filtered.as_h?)
-        return after.empty? && !before.empty?
-      end
-      false
+      JSON::Any.new(obj)
     end
 
     # Determines the context to filter `key`'s value under.
@@ -596,7 +586,7 @@ module CycloneDX
 
         next unless child.children.any?(&.element?)
         strip_xml(child, spec_version)
-        # Mirrors `emptied_by_filter?` for containers. A dependency's ref
+        # Mirrors JSON filtering for emptied containers. A dependency's ref
         # still identifies a graph node even when it has no edges.
         child.unlink if child.name != "dependency" && child.children.none?(&.element?)
       end
