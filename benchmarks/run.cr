@@ -3,6 +3,17 @@ require "digest/crc32"
 
 # Measure the operation only. Keep the result live and verify it outside the loop.
 private def measure(&)
+  # A fixed amount of work lets external tools compare CPU time and peak RSS.
+  if ARGV.includes?("--fixed")
+    before = GC.stats.total_bytes
+    start = Time.instant
+    value = yield
+    99.times { value = yield }
+    elapsed = (Time.instant - start).total_nanoseconds
+    allocated = GC.stats.total_bytes - before
+    return {Digest::CRC32.checksum(value.to_s), elapsed / 100, allocated / 100}
+  end
+
   value = yield
   count = 1
   loop do
@@ -25,6 +36,10 @@ private def measure(&)
 end
 
 private def run_case(op, fixture, size)
+  if op.in?({"xml-chain", "xml-1.4", "xml-1.5", "xml-1.6", "xml-1.7"})
+    return run_extended_case(op, fixture, size)
+  end
+
   component = case fixture
               when "core"     then %({"type":"library","name":"app","version":"1"})
               when "hashes"   then %({"name":"app","hashes":[{"alg":"SHA-256","content":"example"},{"alg":"Streebog-256","content":"example"}]})
@@ -43,6 +58,25 @@ private def run_case(op, fixture, size)
     end
   else
     measure { CycloneDX::VersionGate.filter_json(source, version) }
+  end
+end
+
+private def run_extended_case(op, fixture, size)
+  version = op.lchop("xml-")
+  body = case fixture
+         when "basic"      then "<name>example</name><version>1</version>"
+         when "algorithms" then %(<hashes><hash alg="SHA-256">one</hash><hash alg="Streebog-256">two</hash></hashes>)
+         when "authors"    then "<authors><author><name>A</name></author></authors><tags><tag>a</tag></tags>"
+         when "identities" then "<evidence><identity><field>name</field></identity><identity><field>purl</field></identity></evidence>"
+         when "children"   then %(<components><component type="library"><name>nested</name><tags><tag>a</tag></tags></component></components>)
+         else                   raise "Unknown component"
+         end
+  items = Array.new(size) { |i| %(<component type="library" bom-ref="item#{i}">#{body}</component>) }
+  input = "<bom><components>#{items.join("\n")}</components></bom>"
+  if version == "chain"
+    measure { CycloneDX::VersionGate.filter_xml(CycloneDX::VersionGate.filter_xml(input, "1.6"), "1.4") }
+  else
+    measure { CycloneDX::VersionGate.filter_xml(input, version) }
   end
 end
 

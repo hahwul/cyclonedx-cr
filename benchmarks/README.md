@@ -19,3 +19,10 @@ and dependencies, run on an idle machine and repeat noisy cases. Checksums flag
 changes in the measured result and supplement the full spec suite.
 
 Scale counts components. The four wire versions check serialized JSON and the audit workload checks violation paths and fields for 1.4. Synthetic values exercise gating independently of schema validation.
+
+XML downgrade cases vary the target version and component contents. Scale counts sibling components. Each checksum covers the complete filtered document.
+The chain workload filters through 1.6 and then 1.4.
+
+Use `--fixed` to run exactly 100 operations per case in a single batch.
+This mode reports the mean per operation and is intended for whole-process measurements.
+Without that flag the runner uses warmed batches as described above.
