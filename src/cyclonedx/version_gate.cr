@@ -561,82 +561,78 @@ module CycloneDX
       doc.to_xml(options: XML::SaveOptions::AS_XML)
     end
 
-    private def self.strip_xml(node : XML::Node, spec_version : String) : Nil
-      collapse_xml_identity(node, spec_version)
-
-      context = XML_CONTEXT[node.name]?
+    private def self.strip_xml(node : XML::Node, spec_version : String, name : String = node.name) : Nil
+      context = XML_CONTEXT[name]?
       gated = context ? GATED[context]? : nil
+      # Evidence identity is singular in 1.5 and repeatable from 1.6.
+      single_identity = name == "evidence" && spec_version == "1.5"
+      kept_identity = false
 
-      # Collect children first; mutating the tree while iterating is unsafe.
-      children = node.children.select(&.element?)
-
-      children.each do |child|
-        if gated && (min = gated[child.name]?) && newer?(min, spec_version)
+      sibling = node.first_element_child
+      while child = sibling
+        # Save the next element before unlinking or descending into this one.
+        sibling = child.next_element
+        child_name = child.name
+        if single_identity && child_name == "identity"
+          if kept_identity
+            child.unlink
+            next
+          end
+          kept_identity = true
+        end
+        if gated && (min = gated[child_name]?) && newer?(min, spec_version)
           child.unlink
           next
         end
 
-        if droppable_xml_hash?(child, spec_version)
+        if child_name == "hash" && droppable_xml_hash?(child, spec_version)
           child.unlink
           next
         end
 
-        strip_xml_attrs(child, spec_version)
-        downgrade_xml_enums(child, spec_version)
+        strip_xml_attrs(child, child_name, spec_version)
+        downgrade_xml_enums(child, child_name, spec_version)
 
-        next unless child.children.any?(&.element?)
-        strip_xml(child, spec_version)
-        # Mirrors JSON filtering for emptied containers. A dependency's ref
-        # still identifies a graph node even when it has no edges.
-        child.unlink if child.name != "dependency" && child.children.none?(&.element?)
-      end
-    end
-
-    # Mirrors `collapse_evidence_identity` for XML: `<identity>` is maxOccurs=1
-    # in the 1.5 XSD and unbounded from 1.6 on.
-    private def self.collapse_xml_identity(node : XML::Node, spec_version : String) : Nil
-      return unless node.name == "evidence" && spec_version == "1.5"
-      kept = false
-      node.children.select(&.element?).each do |child|
-        next unless child.name == "identity"
-        kept ? child.unlink : (kept = true)
+        next unless child.first_element_child
+        strip_xml(child, spec_version, child_name)
+        # Dependencies can identify a graph node even without edges.
+        child.unlink if child_name != "dependency" && !child.first_element_child
       end
     end
 
     # Mirrors `drop_object?`.
     private def self.droppable_xml_hash?(node : XML::Node, spec_version : String) : Bool
-      return false unless node.name == "hash"
       alg = node["alg"]?
       return false unless alg
       min = HASH_ALG_VERSIONS[alg]?
       !!(min && newer?(min, spec_version))
     end
 
-    private def self.strip_xml_attrs(node : XML::Node, spec_version : String) : Nil
-      table = XML_GATED_ATTRS[node.name]?
+    private def self.strip_xml_attrs(node : XML::Node, name : String, spec_version : String) : Nil
+      table = XML_GATED_ATTRS[name]?
       return unless table
       table.each do |attr, min|
         node.delete(attr) if newer?(min, spec_version) && node[attr]?
       end
     end
 
-    private def self.downgrade_xml_enums(node : XML::Node, spec_version : String) : Nil
-      if table = XML_ENUM_ATTRS[node.name]?
+    private def self.downgrade_xml_enums(node : XML::Node, name : String, spec_version : String) : Nil
+      if table = XML_ENUM_ATTRS[name]?
         table.each do |attr, versions|
           value = node[attr]?
           next unless value
           min = versions[value]?
           next unless min && newer?(min, spec_version)
-          if fallback = XML_ENUM_ATTR_FALLBACK[node.name]?.try(&.[attr]?)
+          if fallback = XML_ENUM_ATTR_FALLBACK[name]?.try(&.[attr]?)
             node[attr] = fallback
           end
         end
       end
 
-      if versions = XML_ENUM_TEXT[node.name]?
+      if versions = XML_ENUM_TEXT[name]?
         value = node.content
         if (min = versions[value]?) && newer?(min, spec_version)
-          if fallback = XML_ENUM_TEXT_FALLBACK[node.name]?
+          if fallback = XML_ENUM_TEXT_FALLBACK[name]?
             node.content = fallback
           end
         end
