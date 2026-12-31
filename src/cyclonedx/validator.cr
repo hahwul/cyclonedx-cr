@@ -106,8 +106,10 @@ module CycloneDX
 
       validate_annotations(bom.annotations)
 
-      validate_document(bom)
-      validate_spec_version_fields(bom)
+      violations = [] of VersionGate::Violation
+      document = bom.filtered_document(violations)
+      validate_document(document)
+      validate_spec_version_fields(violations)
     rescue ex : JSON::Error
       add_error("$", "cannot serialize the BOM as JSON: #{ex.message}")
     end
@@ -136,12 +138,10 @@ module CycloneDX
     # components, services, vulnerabilities, licenses, compositions, formulation,
     # declarations and definitions, and any hand-written traversal would miss the
     # ones added later. Every `bom-ref` in the document is found by construction.
-    private def validate_document(bom : BOM)
-      json = bom.to_json
+    private def validate_document(document : JSON::Any)
       # JSON text is UTF-8 (RFC 8259 §8.1), but `from_json` keeps invalid
       # byte sequences inside strings as they are, and so does `to_json`.
-      add_error("$", "contains invalid UTF-8") unless json.valid_encoding?
-      document = JSON.parse(json)
+      add_error("$", "contains invalid UTF-8") unless document.to_json.valid_encoding?
       defined = {} of String => String
       references = [] of {String, String}
 
@@ -272,8 +272,8 @@ module CycloneDX
     # should know data was dropped or rewritten. Only what the gate could *not*
     # repair is an error. The messages come from the gate itself, which is what
     # performed the edit.
-    private def validate_spec_version_fields(bom : BOM)
-      VersionGate.each_violation(bom) do |v|
+    private def validate_spec_version_fields(violations : Array(VersionGate::Violation))
+      violations.each do |v|
         path = "#{v.path}.#{v.field}"
         if v.repaired
           @warnings << ValidationError.new(path, v.message)

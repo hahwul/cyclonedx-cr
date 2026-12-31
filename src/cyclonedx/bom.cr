@@ -126,7 +126,14 @@ class CycloneDX::BOM
   # of those emitting ungated output.
   def to_json(json : JSON::Builder) : Nil
     return super(json) if @ungated
-    with_schema_url(VersionGate.filter_json_any(raw_json, @spec_version)).to_json(json)
+    filtered_document.to_json(json)
+  end
+
+  # :nodoc:
+  # Validation needs both the emitted document and the changes made by
+  # its version gate. Share the same pass as the JSON serializer.
+  def filtered_document(violations : Array(VersionGate::Violation)? = nil) : JSON::Any
+    with_schema_url(VersionGate.filter_json_any(raw_json, @spec_version, violations))
   end
 
   # Prepends the `$schema` key to a filtered document.

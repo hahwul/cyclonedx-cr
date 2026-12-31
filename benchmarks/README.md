@@ -26,3 +26,5 @@ The chain workload filters through 1.6 and then 1.4.
 Use `--fixed` to run exactly 100 operations per case in a single batch.
 This mode reports the mean per operation and is intended for whole-process measurements.
 Without that flag the runner uses warmed batches as described above.
+
+Validation cases check validity plus the full ordered diagnostics for four schema versions and repeated checks of one 1.5 document. Scale counts top-level components.

@@ -1,3 +1,4 @@
+require "../src/cyclonedx/validator"
 require "../src/cyclonedx/version_gate"
 require "digest/crc32"
 
@@ -36,6 +37,10 @@ private def measure(&)
 end
 
 private def run_case(op, fixture, size)
+  if op.in?({"validate-1.4", "validate-1.5", "validate-1.6", "validate-1.7", "revalidate"})
+    return run_batch_case(op, fixture, size)
+  end
+
   if op.in?({"xml-chain", "xml-1.4", "xml-1.5", "xml-1.6", "xml-1.7"})
     return run_extended_case(op, fixture, size)
   end
@@ -77,6 +82,28 @@ private def run_extended_case(op, fixture, size)
     measure { CycloneDX::VersionGate.filter_xml(CycloneDX::VersionGate.filter_xml(input, "1.6"), "1.4") }
   else
     measure { CycloneDX::VersionGate.filter_xml(input, version) }
+  end
+end
+
+private def run_batch_case(op, fixture, size)
+  components = Array.new(size) do |i|
+    ref = "ref-#{i}"
+    case fixture
+    when "minimal"      then CycloneDX::Component.new("app#{i}", "1", bom_ref: ref)
+    when "labels"       then CycloneDX::Component.new("app#{i}", "1", bom_ref: ref, tags: ["api", "example"])
+    when "repeated-ref" then CycloneDX::Component.new("app#{i}", "1", bom_ref: "ref-#{i//2}")
+    when "packages"     then CycloneDX::Component.new("app#{i}", "1", bom_ref: ref, purl: "pkg:generic/app#{i}@1")
+    when "hierarchy"    then CycloneDX::Component.new("app#{i}", "1", bom_ref: ref, components: [CycloneDX::Component.new("nested#{i}", "2", tags: ["label"])])
+    else                     raise "Unknown fixture"
+    end
+  end
+  version = op == "revalidate" ? "1.5" : op.lchop("validate-")
+  bom = CycloneDX::BOM.new(components, version, serial_number: "urn:uuid:45a37b14-44cb-418f-8814-e253de34da07")
+  validator = CycloneDX::Validator.new
+  measure do
+    validator.validate(bom) if op == "revalidate"
+    valid = validator.validate(bom)
+    {valid, validator.errors.map(&.to_s), validator.warnings.map(&.to_s)}
   end
 end
 
