@@ -1,0 +1,21 @@
+# Build the application.
+build [shards]:
+    shards build
+
+# Run the specs.
+test [crystal]:
+    crystal spec
+
+# Format Crystal sources.
+fix [crystal]:
+    crystal tool format
+
+# @alias vc
+# Check version consistency across all files
+version-check [bash]:
+    bash scripts/version-check.sh
+
+# @alias vu
+# Update all tracked versions with ruto vu -- X.Y.Z.
+version-update [bash]:
+    bash scripts/version-update.sh "$@"
